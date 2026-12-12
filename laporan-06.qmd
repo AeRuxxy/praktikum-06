@@ -639,9 +639,9 @@ Kemiringan garis lama sekolah dan upah adalah `r angka(lereng[["0-10"]], 0)`, `r
 
 ## Tugas 7: Repositori GitHub sendiri
 
-Alamat repositori: (isi URL repositori GitHub setelah push)
+Alamat repositori: <https://github.com/AeRuxxy/praktikum-06>
 
-Repositori Git sudah dibuat secara lokal di proyek ini; pembuatan repositori GitHub dan `git push` harus dilakukan sendiri oleh mahasiswa. Berkas `.gitignore` memuat `.Rproj.user` dan folder `data/`, dan salah satu commit memuat `gambar/tugas4.png` bersama `README.md` yang berisi satu kalimat alasan memilih diagram pencar untuk hubungan IPM dan kemiskinan.
+Repositori Git proyek ini sudah dikirim ke GitHub dengan `git push`. Berkas `.gitignore` memuat `.Rproj.user` dan folder `data/`, dan salah satu commit memuat `gambar/tugas4.png` bersama `README.md` yang berisi satu kalimat alasan memilih diagram pencar untuk hubungan IPM dan kemiskinan.
 
 ```{r}
 #| error: true
