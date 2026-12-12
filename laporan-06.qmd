@@ -1,0 +1,652 @@
+---
+title: "Laporan Praktikum 6: Visualisasi Data dengan ggplot2 dan Kontrol Versi dengan Git"
+author: "Muhamad Rangga Aldiyan Pasha (212514028)"
+date: today
+format:
+  html:
+    embed-resources: true
+  pdf:
+    pdf-engine: xelatex
+crossref:
+  fig-title: "Gambar"
+  fig-prefix: "Gambar"
+execute:
+  fig-width: 6.5
+  fig-height: 4
+---
+
+```{r}
+#| label: siapkan
+#| message: false
+library(readr)
+library(dplyr)
+library(ggplot2)
+kab <- read_csv("data/data_kab_modul06.csv", show_col_types = FALSE)
+survei <- read_csv("data/data_survei.csv", show_col_types = FALSE) |>
+  mutate(pendidikan = factor(pendidikan,
+                             levels = c("SD", "SMP", "SMA", "PT")))
+upah <- read_csv("data/data_upah.csv", show_col_types = FALSE)
+kab24 <- filter(kab, tahun == 2024)
+
+# tema bawaan modul dan penulisan angka di kalimat dengan kaidah Indonesia
+theme_set(theme_minimal())
+angka <- function(x, d = 2) {
+  formatC(x, format = "f", digits = d, decimal.mark = ",", big.mark = ".")
+}
+```
+
+# Bagian A
+
+## Langkah 1: Lapisan dasar, estetika, dan geom
+
+```{r}
+dim(kab)
+dim(kab24)
+```
+
+Data kabupaten/kota berisi `r nrow(kab)` baris dan `r ncol(kab)` kolom, yaitu 30 kabupaten/kota dikalikan 6 tahun. Data tahun 2024 berisi `r nrow(kab24)` baris, satu baris untuk setiap kabupaten/kota.
+
+```{r}
+#| label: fig-a1
+#| fig-cap: "IPM dan persentase penduduk miskin 30 kabupaten/kota, 2024 (data simulasi)."
+ggplot(kab24, aes(x = ipm, y = kemiskinan)) +
+  geom_point()
+```
+
+`ggplot()` menyiapkan bidang gambar dari data `kab24` dan memetakan `ipm` ke sumbu x serta `kemiskinan` ke sumbu y, lalu `geom_point()` menambahkan satu titik untuk setiap kabupaten/kota. @fig-a1 memperlihatkan pola menurun: kabupaten/kota dengan IPM lebih tinggi cenderung mempunyai persentase penduduk miskin lebih rendah, dengan korelasi Pearson `r angka(cor(kab24$ipm, kab24$kemiskinan), 2)`. Hubungan ini hanya berlaku pada data simulasi dan bukan bukti sebab-akibat.
+
+```{r}
+#| label: fig-a2
+#| fig-cap: "Warna menunjukkan wilayah dan ukuran titik menunjukkan jumlah penduduk."
+ggplot(kab24, aes(x = ipm, y = kemiskinan,
+                  colour = wilayah, size = penduduk_ribu)) +
+  geom_point(alpha = 0.7)
+```
+
+```{r}
+#| include: false
+barat24 <- filter(kab24, wilayah == "Barat")
+```
+
+`colour` dan `size` ditulis di dalam `aes()` sehingga dipetakan dari data dan menghasilkan legenda, sedangkan `alpha = 0.7` ditulis di luar `aes()` sehingga berlaku sama untuk semua titik. Rata-rata IPM kabupaten/kota wilayah Barat tahun 2024 adalah `r angka(mean(barat24$ipm), 1)` dan rata-rata persentase penduduk miskinnya `r angka(mean(barat24$kemiskinan), 1)` persen. Ukuran titik menambahkan informasi jumlah penduduk tanpa grafik baru, tetapi terlalu banyak estetika dalam satu grafik membuatnya sulit dibaca.
+
+```{r}
+#| label: fig-a3
+#| fig-cap: "Persentase penduduk miskin setiap kabupaten/kota, 2019-2024."
+ggplot(kab, aes(x = tahun, y = kemiskinan, group = nama_kab)) +
+  geom_line(alpha = 0.4)
+```
+
+```{r}
+#| include: false
+w19 <- filter(kab, tahun == 2019)
+w20 <- filter(kab, tahun == 2020)
+turun <- w19$kemiskinan - kab24$kemiskinan[match(w19$nama_kab, kab24$nama_kab)]
+naik20 <- w20$kemiskinan > w19$kemiskinan[match(w20$nama_kab, w19$nama_kab)]
+```
+
+`group = nama_kab` menghubungkan titik-titik yang bernama sama menjadi satu garis; tanpa `group`, semua titik terhubung menjadi satu garis zigzag. Sebanyak `r sum(turun > 0)` dari `r length(turun)` kabupaten/kota mempunyai persentase penduduk miskin yang lebih rendah pada 2024 daripada 2019, dengan median penurunan `r angka(median(turun), 2)` poin persen. Pada 2020, persentase penduduk miskin naik di `r sum(naik20)` kabupaten/kota dibandingkan 2019.
+
+## Langkah 2: Stat dan penyesuaian posisi
+
+```{r}
+#| label: fig-a4
+#| fig-cap: "Pendidikan kepala rumah tangga menurut wilayah: berdampingan (kiri) dan berproporsi (kanan)."
+#| fig-width: 9
+survei <- survei |>
+  mutate(pendidikan = factor(pendidikan, levels = c("SD", "SMP", "SMA", "PT")))
+
+p_batang <- ggplot(survei, aes(x = wilayah, fill = pendidikan))
+p_dodge <- p_batang + geom_bar(position = "dodge")
+p_fill <- p_batang + geom_bar(position = "fill") +
+  scale_y_continuous(labels = scales::label_percent()) +
+  labs(y = "persentase")
+
+patchwork::wrap_plots(p_dodge, p_fill)
+```
+
+```{r}
+#| include: false
+prop_sma <- prop.table(table(survei$wilayah, survei$pendidikan), margin = 1)[, "SMA"]
+```
+
+`geom_bar()` memakai stat *count*, yaitu menghitung banyaknya baris untuk setiap kategori. Posisi `"dodge"` menaruh batang berdampingan, sedangkan `"fill"` menyamakan tinggi tumpukan menjadi 1 sehingga yang terbaca adalah proporsi. Panel kiri lebih tepat untuk membandingkan banyaknya rumah tangga, sedangkan panel kanan untuk membandingkan komposisi karena banyaknya rumah tangga di kedua wilayah berbeda. Proporsi kepala rumah tangga berpendidikan SMA adalah `r angka(100 * prop_sma[["Perkotaan"]], 1)` persen di perkotaan dan `r angka(100 * prop_sma[["Perdesaan"]], 1)` persen di perdesaan.
+
+```{r}
+#| label: fig-a5
+#| fig-cap: "Garis regresi linear dan pita kepercayaan 95 persen dari geom_smooth()."
+ggplot(kab24, aes(x = ipm, y = kemiskinan)) +
+  geom_point() +
+  geom_smooth(method = "lm", formula = y ~ x)
+```
+
+```{r}
+#| include: false
+lereng24 <- coef(lm(kemiskinan ~ ipm, data = kab24))[["ipm"]]
+```
+
+`geom_smooth(method = "lm", formula = y ~ x)` menghitung garis regresi linear dan menggambarnya bersama pita kepercayaan; pita itu adalah selang kepercayaan untuk garis rata-rata, bukan rentang tempat sebagian besar titik berada. Kemiringan garis pada @fig-a5 adalah `r angka(lereng24, 2)`: setiap kenaikan IPM satu poin berasosiasi dengan persentase penduduk miskin yang lebih rendah sekitar `r angka(abs(lereng24), 2)` poin persen.
+
+## Langkah 3: *Facet*, tiga variabel, dan interaksi
+
+```{r}
+#| label: fig-a6
+#| fig-cap: "Persentase penduduk miskin 2019-2024, dipecah menurut wilayah."
+ggplot(kab, aes(x = tahun, y = kemiskinan, group = nama_kab)) +
+  geom_line(alpha = 0.5) +
+  facet_wrap(~ wilayah, ncol = 3) +
+  scale_x_continuous(breaks = c(2019, 2021, 2023))
+```
+
+```{r}
+rata_wt <- kab |>
+  summarise(miskin = mean(kemiskinan), .by = c(wilayah, tahun))
+
+head(rata_wt, 3)
+```
+
+```{r}
+#| include: false
+rwt <- function(w, th) rata_wt$miskin[rata_wt$wilayah == w & rata_wt$tahun == th]
+```
+
+`facet_wrap(~ wilayah, ncol = 3)` membuat satu panel untuk setiap wilayah dalam tiga kolom, dan `scale_x_continuous(breaks = ...)` menjarangkan label tahun. `rata_wt` berisi `r nrow(rata_wt)` baris, yaitu 3 wilayah dikalikan 6 tahun. Rata-rata persentase penduduk miskin kabupaten/kota wilayah Barat berubah dari `r angka(rwt("Barat", 2019), 1)` persen pada 2019 menjadi `r angka(rwt("Barat", 2024), 1)` persen pada 2024, sedangkan wilayah Timur dari `r angka(rwt("Timur", 2019), 1)` menjadi `r angka(rwt("Timur", 2024), 1)` persen.
+
+```{r}
+#| label: fig-a6b
+#| fig-cap: "Persentase penduduk miskin 2019-2024 menurut tipe daerah (baris) dan wilayah (kolom)."
+ggplot(kab, aes(x = tahun, y = kemiskinan, group = nama_kab)) +
+  geom_line(alpha = 0.5) +
+  facet_grid(tipe ~ wilayah) +
+  scale_x_continuous(breaks = c(2019, 2021, 2023))
+```
+
+`facet_grid(tipe ~ wilayah)` memisahkan kabupaten dan kota di setiap wilayah. Sumbu y setiap panel sama (tanpa `scales = "free_y"`) sehingga panel dapat dibandingkan langsung.
+
+### Tiga variabel dan interaksi
+
+```{r}
+#| label: fig-a7
+#| fig-cap: "Rata-rata upah menurut sektor dan wilayah (plot interaksi)."
+upah <- upah |>
+  mutate(wilayah = factor(wilayah, levels = c("Perkotaan", "Perdesaan")))
+
+ggplot(upah, aes(x = wilayah, y = upah, colour = sektor,
+                 group = sektor)) +
+  stat_summary(fun = mean, geom = "point", size = 2) +
+  stat_summary(fun = mean, geom = "line") +
+  labs(x = NULL, y = "Rata-rata upah (ribu Rp)", colour = "Sektor")
+```
+
+```{r}
+#| include: false
+m_upah <- tapply(upah$upah, list(upah$sektor, upah$wilayah), mean)
+sel_kota <- m_upah["Formal", "Perkotaan"] - m_upah["Informal", "Perkotaan"]
+sel_desa <- m_upah["Formal", "Perdesaan"] - m_upah["Informal", "Perdesaan"]
+```
+
+`stat_summary(fun = mean, ...)` menghitung rata-rata upah untuk setiap pasangan wilayah dan sektor, lalu menggambarnya sebagai titik dan garis. Kedua garis pada @fig-a7 tidak sejajar: di perkotaan, rata-rata upah sektor formal lebih tinggi `r angka(sel_kota, 0)` ribu rupiah daripada sektor informal, sedangkan di perdesaan selisihnya `r angka(sel_desa, 0)` ribu rupiah. Selisih sektor bergantung pada wilayah, dan inilah petunjuk interaksi sektor dan wilayah.
+
+```{r}
+#| label: fig-a8
+#| fig-cap: "Upah menurut lama sekolah: per sektor (kiri) dan per kelompok pengalaman (kanan)."
+#| fig-width: 9
+upah <- upah |>
+  mutate(kel_pengalaman = cut(pengalaman, breaks = c(-Inf, 10, 20, Inf),
+                              labels = c("0-10", "11-20", ">20")))
+
+p_sektor <- ggplot(upah, aes(lama_sekolah, upah, colour = sektor)) +
+  geom_point(alpha = 0.3) +
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE) +
+  labs(x = "Lama sekolah (tahun)", y = "Upah (ribu Rp)",
+       colour = "Sektor") +
+  theme(legend.position = "bottom")
+
+p_pengalaman <- ggplot(upah, aes(lama_sekolah, upah)) +
+  geom_point(alpha = 0.3) +
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE) +
+  facet_wrap(~ kel_pengalaman) +
+  labs(x = "Lama sekolah (tahun)", y = NULL)
+
+patchwork::wrap_plots(p_sektor, p_pengalaman, widths = c(1, 1.6))
+```
+
+```{r}
+#| include: false
+lr_sektor <- sapply(split(upah, upah$sektor),
+                    function(d) coef(lm(upah ~ lama_sekolah, data = d))[["lama_sekolah"]])
+lr_pgl <- sapply(split(upah, upah$kel_pengalaman),
+                 function(d) coef(lm(upah ~ lama_sekolah, data = d))[["lama_sekolah"]])
+n_pgl <- table(upah$kel_pengalaman)
+```
+
+`aes(colour = sektor)` membuat `geom_smooth(method = "lm")` menggambar satu garis regresi untuk setiap sektor, dan `cut()` mengubah pengalaman (numerik) menjadi tiga kelompok yang kemudian menjadi panel. Pada panel kiri @fig-a8, garis sektor formal lebih curam: setiap tambahan satu tahun sekolah berasosiasi dengan upah yang lebih tinggi `r angka(lr_sektor[["Formal"]], 0)` ribu rupiah di sektor formal dan `r angka(lr_sektor[["Informal"]], 0)` ribu rupiah di sektor informal. Pada panel kanan, kemiringan garis berubah dari `r angka(lr_pgl[["0-10"]], 0)` ribu rupiah per tahun sekolah pada kelompok pengalaman 0-10 tahun menjadi `r angka(lr_pgl[["11-20"]], 0)` dan `r angka(lr_pgl[[">20"]], 0)` ribu rupiah pada dua kelompok berikutnya, sehingga ada petunjuk interaksi lama sekolah dengan sektor dan dengan pengalaman. Batas kelompok `cut()` dipilih sendiri; banyaknya pekerja per kelompok (`r paste(n_pgl, collapse = ", ")`) perlu diperiksa agar setiap panel cukup berisi.
+
+## Langkah 4: Skala, label, tema, dan `ggsave()`
+
+```{r}
+#| label: fig-a9
+#| fig-cap: "Grafik yang sudah dirapikan: skala, label, sumber, dan tema."
+koma <- scales::label_number(accuracy = 0.1, decimal.mark = ",")
+grafik_rapi <- ggplot(rata_wt, aes(x = tahun, y = miskin, colour = wilayah)) +
+  geom_line(linewidth = 1) +
+  geom_point() +
+  scale_x_continuous(breaks = 2019:2024) +
+  scale_y_continuous(labels = koma) +
+  scale_colour_manual(values = c(Barat = "#0072B2", Tengah = "#E69F00",
+                                 Timur = "#009E73")) +
+  labs(title = "Kemiskinan turun di ketiga wilayah, 2019 sampai 2024",
+       x = NULL, y = "Rata-rata kab/kota (%)", colour = "Wilayah",
+       caption = "Sumber: data simulasi Modul 6 (bukan data resmi)") +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "bottom")
+grafik_rapi
+```
+
+Setiap fungsi `scale_*()` mengatur satu estetika: `scale_x_continuous(breaks = 2019:2024)` menampilkan semua tahun, `scale_y_continuous(labels = koma)` memakai koma desimal, dan `scale_colour_manual()` memberi warna tetap dari palet Okabe-Ito yang ramah buta warna. Judul grafik menyatakan pesannya, dan pernyataan itu memang terlihat di grafik: rata-rata kemiskinan wilayah Barat, Tengah, dan Timur pada 2024 masing-masing `r angka(rwt("Barat", 2024), 1)`, `r angka(rwt("Tengah", 2024), 1)`, dan `r angka(rwt("Timur", 2024), 1)` persen.
+
+```{r}
+dir.create("gambar", showWarnings = FALSE)
+ggsave("gambar/kemiskinan_wilayah.png", plot = grafik_rapi,
+       width = 6.5, height = 3.8, dpi = 300)
+file.exists("gambar/kemiskinan_wilayah.png")
+```
+
+`ggsave()` menyimpan objek `grafik_rapi` sebagai PNG berukuran 6,5 × 3,8 inci dengan 300 dpi, dan `file.exists()` mengembalikan `TRUE` yang berarti file sudah tersimpan.
+
+Angka wilayah di @fig-a9 adalah rata-rata sederhana kabupaten/kota. Persentase resmi dihitung dari jumlah penduduk miskin dibagi jumlah penduduk, yang setara dengan rata-rata tertimbang jumlah penduduk:
+
+```{r}
+b24 <- filter(kab24, wilayah == "Barat")
+c(sederhana = mean(b24$kemiskinan),
+  tertimbang = weighted.mean(b24$kemiskinan, b24$penduduk_ribu))
+```
+
+Untuk wilayah Barat tahun 2024, rata-rata sederhananya `r angka(mean(b24$kemiskinan), 2)` persen, sedangkan rata-rata tertimbangnya `r angka(weighted.mean(b24$kemiskinan, b24$penduduk_ribu), 2)` persen. Karena itu, label sumbu ditulis "Rata-rata kab/kota (%)".
+
+## Langkah 5: Git
+
+Perintah Git dijalankan di tab Terminal RStudio atau lewat panel Git. Sebelum memakai Git, nama dan surel diisi sekali saja (nilai di bawah hanya contoh penulisan):
+
+```{bash}
+#| eval: false
+git config --global user.name "Nama Lengkap"
+git config --global user.email "surel_akun_github@contoh.com"
+git config --global init.defaultBranch main
+```
+
+Alur dasar yang dijalankan panel Git sama dengan perintah berikut (dijalankan di folder sementara agar tidak mengganggu proyek; tidak dijalankan ulang saat render):
+
+```{bash}
+#| eval: false
+git init -q -b main
+git add README.md
+git commit -q -m "Tambah README"
+echo "Grafik kemiskinan per wilayah." >> README.md
+git status --short
+git commit -q -am "Jelaskan isi repositori"
+git log --oneline
+```
+
+`git init` membuat repositori baru, `git add` memilih berkas yang akan dicatat (*stage*), `git commit -m` mencatatnya dengan pesan, `git status --short` menandai berkas yang berubah dengan `M`, `git commit -am` mencatat semua berkas yang sudah dilacak sekaligus, dan `git log --oneline` menampilkan riwayat satu baris per commit dengan commit terbaru di paling atas. Pengiriman ke GitHub dilakukan dengan `git remote add origin`, `git branch -M main`, dan `git push -u origin main` setelah repositori kosong dibuat di GitHub.
+
+Berkas `.gitignore` berisi daftar berkas yang tidak dicatat Git. Isi `.gitignore` proyek ini:
+
+```{r}
+cat(readLines(".gitignore"), sep = "\n")
+```
+
+Folder `data/` dan `data-tugas/` diabaikan karena data tidak perlu ikut dikirim ke repositori; `.Rproj.user`, `.Rhistory`, dan `.RData` adalah berkas pribadi RStudio.
+
+# Bagian B: Tugas
+
+```{r}
+#| label: data-tugas
+#| message: false
+# Data tugas unik: dibangkitkan dari NIM mahasiswa.
+source("data_saya.R")
+nim <- "212514028"
+buat_data_saya(nim, 6)
+kab <- read_csv("data-tugas/data_kab_modul06.csv", show_col_types = FALSE)
+survei <- read_csv("data-tugas/data_survei.csv", show_col_types = FALSE) |>
+  mutate(pendidikan = factor(pendidikan,
+                             levels = c("SD", "SMP", "SMA", "PT")))
+upah <- read_csv("data-tugas/data_upah.csv", show_col_types = FALSE)
+kab24 <- filter(kab, tahun == 2024)
+sumber <- "Sumber: data simulasi"
+```
+
+## Tugas 1: Memilih grafik untuk empat pertanyaan
+
+**(a) Sebaran pengeluaran per kapita rumah tangga.**
+
+```{r}
+#| label: fig-t1a
+#| fig-cap: "Sebaran pengeluaran per kapita rumah tangga."
+ggplot(survei, aes(x = pengeluaran)) +
+  geom_histogram(bins = 30) +
+  labs(x = "Pengeluaran per kapita sebulan (ribu Rp)", y = "Banyaknya rumah tangga",
+       caption = sumber)
+```
+
+Histogram dipilih karena pertanyaannya tentang sebaran satu variabel numerik; histogram memperlihatkan bentuk sebaran, yang miring ke kanan dengan median `r angka(median(survei$pengeluaran), 1)` ribu rupiah dan rata-rata `r angka(mean(survei$pengeluaran), 1)` ribu rupiah.
+
+**(b) Pengeluaran perkotaan dan perdesaan.**
+
+```{r}
+#| label: fig-t1b
+#| fig-cap: "Pengeluaran per kapita menurut wilayah."
+ggplot(survei, aes(x = wilayah, y = pengeluaran)) +
+  geom_boxplot() +
+  labs(x = NULL, y = "Pengeluaran per kapita sebulan (ribu Rp)", caption = sumber)
+```
+
+```{r}
+#| include: false
+med_w <- tapply(survei$pengeluaran, survei$wilayah, median)
+```
+
+Boxplot dipilih karena membandingkan satu variabel numerik antara dua kategori, dan median pengeluaran di perkotaan (`r angka(med_w[["Perkotaan"]], 1)` ribu rupiah) lebih tinggi daripada di perdesaan (`r angka(med_w[["Perdesaan"]], 1)` ribu rupiah).
+
+**(c) Rata-rata IPM setiap wilayah, 2019-2024.**
+
+```{r}
+#| label: fig-t1c
+#| fig-cap: "Rata-rata IPM kabupaten/kota menurut wilayah, 2019-2024."
+ipm_wt <- kab |>
+  summarise(ipm = mean(ipm), .by = c(wilayah, tahun))
+
+ggplot(ipm_wt, aes(x = tahun, y = ipm, colour = wilayah)) +
+  geom_line() +
+  geom_point() +
+  scale_x_continuous(breaks = 2019:2024) +
+  labs(x = NULL, y = "Rata-rata IPM kab/kota", colour = "Wilayah", caption = sumber)
+```
+
+```{r}
+#| include: false
+ipm_w <- function(w, th) ipm_wt$ipm[ipm_wt$wilayah == w & ipm_wt$tahun == th]
+```
+
+Diagram garis dipilih karena yang ditanyakan adalah perubahan menurut waktu untuk tiap kelompok; rata-rata IPM wilayah Barat, misalnya, berubah dari `r angka(ipm_w("Barat", 2019), 1)` pada 2019 menjadi `r angka(ipm_w("Barat", 2024), 1)` pada 2024.
+
+**(d) Komposisi akses internet menurut pendidikan.**
+
+```{r}
+#| label: fig-t1d
+#| fig-cap: "Komposisi akses internet menurut pendidikan kepala rumah tangga."
+ggplot(survei, aes(x = pendidikan, fill = akses_internet)) +
+  geom_bar(position = "fill") +
+  scale_y_continuous(labels = scales::label_percent()) +
+  labs(x = "Pendidikan kepala rumah tangga", y = "Persentase rumah tangga",
+       fill = "Akses internet", caption = sumber)
+```
+
+```{r}
+#| include: false
+pr_int <- prop.table(table(survei$pendidikan, survei$akses_internet), margin = 1)[, "Ya"]
+```
+
+Batang berproporsi dipilih karena dua variabel kategorik yang dibandingkan adalah komposisinya, bukan banyaknya (persentase rumah tangga berakses internet berkisar dari `r angka(100 * min(pr_int), 1)` persen pada jenjang `r names(which.min(pr_int))` sampai `r angka(100 * max(pr_int), 1)` persen pada jenjang `r names(which.max(pr_int))`).
+
+## Tugas 2: IPM per wilayah dengan *facet*
+
+```{r}
+#| label: fig-t2
+#| fig-cap: "IPM setiap kabupaten/kota, 2019-2024, menurut wilayah."
+#| fig-width: 8
+ggplot(kab, aes(x = tahun, y = ipm, group = nama_kab)) +
+  geom_line(alpha = 0.5) +
+  facet_wrap(~ wilayah, ncol = 3) +
+  scale_x_continuous(breaks = c(2019, 2021, 2023)) +
+  labs(title = "IPM cenderung naik di ketiga wilayah, 2019-2024", x = NULL, y = "IPM",
+       caption = "Sumber: data simulasi Modul 6") +
+  theme_minimal()
+```
+
+```{r}
+ipm24_w <- tapply(kab24$ipm, kab24$wilayah, mean)
+ipm24_w
+naik_ipm <- with(kab, ipm[tahun == 2024] > ipm[tahun == 2019])
+```
+
+Pada grafik, `r sum(naik_ipm)` dari `r length(naik_ipm)` kabupaten/kota mempunyai IPM 2024 lebih tinggi daripada 2019, sesuai dengan judul. Wilayah dengan rata-rata IPM 2024 tertinggi adalah **`r names(which.max(ipm24_w))`**, yaitu `r angka(max(ipm24_w), 2)`.
+
+## Tugas 3: Grafik yang keliru
+
+Kode awal yang disalin apa adanya:
+
+```{r}
+#| error: true
+ggplot(kab24, aes(x = ipm, y = kemiskinan, colour = "blue"))
+  + geom_point()
+
+ggplot(kab24, aes(x = wilayah, y = kemiskinan)) +
+  geom_col() +
+  labs(x = "Wilayah", y = "IPM")
+```
+
+Empat kesalahannya:
+
+1. **Tanda `+` di awal baris.** R menganggap baris pertama sudah selesai, sehingga baris `+ geom_point()` menjadi perintah baru yang gagal (pesan R: *Cannot use `+` with a single argument*). Tanda `+` harus di akhir baris.
+2. **`colour = "blue"` di dalam `aes()`.** Tulisan "blue" dianggap nilai variabel dan dipetakan ke warna pertama palet bawaan, sehingga titik tidak berwarna biru dan muncul legenda "blue". Warna tetap ditulis di luar `aes()`, yaitu `geom_point(colour = "blue")`.
+3. **Label sumbu y `"IPM"` pada grafik (ii).** Sumbu y menampilkan persentase penduduk miskin, bukan IPM, dan satuannya (%) juga belum dicantumkan.
+4. **`geom_col()` pada data mentah.** `geom_col()` menumpuk semua nilai dalam satu kategori sehingga tinggi batang adalah jumlah persentase 10 kabupaten/kota, bukan rata-rata. Rata-rata harus dihitung lebih dulu dengan `summarise()`.
+
+Setelah kesalahan 1 diperbaiki, kesalahan 2 terlihat dari warna titik yang bukan biru:
+
+```{r}
+ggplot(kab24, aes(x = ipm, y = kemiskinan, colour = "blue")) +
+  geom_point()
+```
+
+```{r}
+#| include: false
+sum_w <- tapply(kab24$kemiskinan, kab24$wilayah, sum)
+```
+
+Pada diagram batang, tinggi batang yang tampak (`r angka(sum_w[["Barat"]], 1)`, `r angka(sum_w[["Tengah"]], 1)`, dan `r angka(sum_w[["Timur"]], 1)` untuk Barat, Tengah, dan Timur) adalah jumlah persentase 10 daerah, jauh di atas persentase wilayah yang sebenarnya. Kode yang benar:
+
+```{r}
+#| label: fig-t3
+#| fig-cap: "Perbaikan: diagram pencar IPM dan kemiskinan (i) serta rata-rata kemiskinan per wilayah (ii), 2024."
+#| fig-width: 9
+rata_miskin <- kab24 |>
+  summarise(kemiskinan = mean(kemiskinan), .by = wilayah)
+
+g3a <- ggplot(kab24, aes(x = ipm, y = kemiskinan)) +
+  geom_point(colour = "blue") +
+  labs(x = "IPM", y = "Persentase penduduk miskin (%)", title = "(i)", caption = sumber)
+
+g3b <- ggplot(rata_miskin, aes(x = wilayah, y = kemiskinan)) +
+  geom_col() +
+  labs(x = "Wilayah", y = "Rata-rata persentase penduduk miskin (%)", title = "(ii)",
+       caption = sumber)
+
+patchwork::wrap_plots(g3a, g3b)
+```
+
+Pada grafik (ii), rata-rata persentase penduduk miskin 2024 tertinggi ada di wilayah `r rata_miskin$wilayah[which.max(rata_miskin$kemiskinan)]` (`r angka(max(rata_miskin$kemiskinan), 1)` persen) dan terendah di wilayah `r rata_miskin$wilayah[which.min(rata_miskin$kemiskinan)]` (`r angka(min(rata_miskin$kemiskinan), 1)` persen).
+
+## Tugas 4: IPM, kemiskinan, dan tipe daerah
+
+```{r}
+#| label: fig-t4
+#| fig-cap: "IPM dan persentase penduduk miskin 30 kabupaten/kota, 2024."
+tiga_tertinggi <- slice_max(kab24, kemiskinan, n = 3)
+tiga_tertinggi$hj <- c(1.1, -0.1, 0.5)  # Klabat dan Rinjani nyaris berimpit
+
+g4 <- ggplot(kab24, aes(x = ipm, y = kemiskinan)) +
+  geom_point(aes(colour = tipe), size = 2.5) +
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE,
+              colour = "grey30", linewidth = 0.7) +
+  geom_text(data = tiga_tertinggi, aes(label = nama_kab, hjust = hj), nudge_y = 0.6) +
+  scale_colour_manual(values = c(Kabupaten = "#0072B2", Kota = "#D55E00")) +
+  scale_y_continuous(labels = scales::label_number(accuracy = 0.1, decimal.mark = ",")) +
+  labs(title = "Kabupaten/kota ber-IPM tinggi cenderung lebih sedikit penduduk miskinnya",
+       x = "IPM", y = "Persentase penduduk miskin (%)", colour = "Tipe",
+       caption = "Sumber: data simulasi Modul 6 (bukan data resmi)") +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "bottom", plot.title = element_text(size = 10))
+g4
+
+ggsave("gambar/tugas4.png", plot = g4, width = 6.5, height = 4.2, dpi = 300)
+file.exists("gambar/tugas4.png")
+```
+
+```{r}
+#| include: false
+r4 <- cor(kab24$ipm, kab24$kemiskinan)
+rt <- tapply(kab24$kemiskinan, kab24$tipe, mean)
+n_kota <- sum(kab24$tipe == "Kota")
+```
+
+Korelasi Pearson IPM dan persentase penduduk miskin 2024 adalah `r angka(r4, 2)`, artinya hubungannya negatif dan kuat: makin tinggi IPM, makin rendah persentase penduduk miskin (bukan bukti sebab-akibat). Terdapat `r n_kota` kota dari `r nrow(kab24)` kabupaten/kota, dan rata-rata persentase penduduk miskin kota (`r angka(rt[["Kota"]], 1)` persen) lebih rendah daripada kabupaten (`r angka(rt[["Kabupaten"]], 1)` persen). Daerah yang paling perlu diperhatikan adalah `r tiga_tertinggi$nama_kab[1]` (`r angka(tiga_tertinggi$kemiskinan[1], 1)` persen), `r tiga_tertinggi$nama_kab[2]` (`r angka(tiga_tertinggi$kemiskinan[2], 1)` persen), dan `r tiga_tertinggi$nama_kab[3]` (`r angka(tiga_tertinggi$kemiskinan[3], 1)` persen) karena persentase penduduk miskinnya tertinggi.
+
+## Tugas 5: Sumbu diagram batang yang jujur
+
+```{r}
+#| label: fig-t5
+#| fig-cap: "Rata-rata persentase penduduk miskin 2024 per wilayah: sumbu dipotong (a) dan dimulai dari nol (b)."
+#| fig-width: 9
+rata_w <- kab24 |>
+  summarise(kemiskinan = mean(kemiskinan), .by = wilayah)
+rata <- setNames(rata_w$kemiskinan, rata_w$wilayah)
+bawah <- floor(min(rata)) - 0.5
+atas <- ceiling(max(rata))
+c(bawah = bawah, atas = atas)
+
+dasar5 <- ggplot(rata_w, aes(x = wilayah, y = kemiskinan)) +
+  geom_col() +
+  labs(x = "Wilayah", y = "Rata-rata persentase penduduk miskin (%)", caption = sumber)
+
+g5a <- dasar5 +
+  coord_cartesian(ylim = c(bawah, atas), expand = FALSE) +
+  labs(title = "(a) Sumbu y dipotong")
+g5b <- dasar5 + labs(title = "(b) Sumbu y dari nol")
+
+patchwork::wrap_plots(g5a, g5b)
+
+rasio_nyata <- max(rata) / min(rata)
+rasio_tampak <- (max(rata) - bawah) / (min(rata) - bawah)
+c(nyata = rasio_nyata, tampak = rasio_tampak)
+```
+
+Rata-rata tertinggi (`r names(which.max(rata))`, `r angka(max(rata), 2)` persen) hanya `r angka(rasio_nyata, 2)` kali rata-rata terendah (`r names(which.min(rata))`, `r angka(min(rata), 2)` persen), tetapi batang tertinggi pada grafik (a) tampak `r angka(rasio_tampak, 2)` kali batang terendah karena panjang batang hanya dihitung dari batas bawah `r angka(bawah, 1)`. Karena panjang batang seharusnya sebanding dengan nilainya, pemotongan sumbu membesar-besarkan perbedaan sehingga grafik (a) menyesatkan, sedangkan grafik (b) dengan sumbu dari nol menggambarkan perbedaan yang sebenarnya.
+
+## Tugas 6: Profil rumah tangga dan interaksi pada data upah
+
+**(a) Pengeluaran per kapita menurut pendidikan di setiap wilayah.**
+
+```{r}
+#| label: fig-t6a
+#| fig-cap: "Pengeluaran per kapita menurut pendidikan kepala rumah tangga, per wilayah."
+#| fig-width: 8
+ggplot(survei, aes(x = pendidikan, y = pengeluaran)) +
+  geom_boxplot() +
+  facet_wrap(~ wilayah) +
+  labs(x = "Pendidikan kepala rumah tangga", y = "Pengeluaran per kapita sebulan (ribu Rp)",
+       caption = sumber)
+```
+
+```{r}
+#| include: false
+med6 <- tapply(survei$pengeluaran, list(survei$pendidikan, survei$wilayah), median)
+```
+
+Di perkotaan, median pengeluaran per kapita berkisar dari `r angka(min(med6[, "Perkotaan"]), 1)` ribu rupiah (jenjang `r rownames(med6)[which.min(med6[, "Perkotaan"])]`) sampai `r angka(max(med6[, "Perkotaan"]), 1)` ribu rupiah (jenjang `r rownames(med6)[which.max(med6[, "Perkotaan"])]`), sedangkan di perdesaan dari `r angka(min(med6[, "Perdesaan"]), 1)` ribu rupiah (`r rownames(med6)[which.min(med6[, "Perdesaan"])]`) sampai `r angka(max(med6[, "Perdesaan"]), 1)` ribu rupiah (`r rownames(med6)[which.max(med6[, "Perdesaan"])]`). Median `r if (is.unsorted(med6[, "Perkotaan"]) && is.unsorted(med6[, "Perdesaan"])) "tidak naik secara beraturan menurut jenjang pendidikan di kedua wilayah" else "naik menurut jenjang pendidikan di salah satu wilayah"`, sehingga pada data ini tidak tampak pola kuat antara pendidikan dan pengeluaran, sedangkan perbedaan antarwilayah lebih terlihat.
+
+**(b) Umur dan pengeluaran.**
+
+```{r}
+#| label: fig-t6b
+#| fig-cap: "Umur dan pengeluaran per kapita (sumbu y logaritma)."
+ggplot(survei, aes(x = umur, y = pengeluaran)) +
+  geom_point(alpha = 0.5) +
+  geom_smooth(method = "lm", formula = y ~ x) +
+  scale_y_log10() +
+  labs(x = "Umur kepala rumah tangga (tahun)",
+       y = "Pengeluaran per kapita sebulan (ribu Rp, skala log)", caption = sumber)
+```
+
+```{r}
+#| include: false
+r6b <- cor(survei$umur, log10(survei$pengeluaran))
+lr6b <- coef(lm(log10(pengeluaran) ~ umur, data = survei))[["umur"]]
+```
+
+Korelasi antara umur dan logaritma pengeluaran adalah `r angka(r6b, 2)`, sehingga hubungannya sangat lemah. Garis tren hampir mendatar, dengan penurunan sekitar `r angka(abs(100 * (10^lr6b - 1)), 2)` persen pengeluaran untuk setiap tambahan satu tahun umur, jadi umur tidak berasosiasi dengan pengeluaran pada data ini.
+
+**(c) Sebaran umur menurut akses internet.**
+
+```{r}
+#| label: fig-t6c
+#| fig-cap: "Sebaran umur kepala rumah tangga menurut akses internet."
+ggplot(survei, aes(x = umur)) +
+  geom_histogram(bins = 20) +
+  facet_wrap(~ akses_internet, ncol = 1) +
+  labs(x = "Umur kepala rumah tangga (tahun)", y = "Banyaknya rumah tangga",
+       caption = sumber)
+```
+
+```{r}
+#| include: false
+um_int <- tapply(survei$umur, survei$akses_internet, mean)
+n_int <- table(survei$akses_internet)
+```
+
+Rata-rata umur kepala rumah tangga yang berakses internet adalah `r angka(um_int[["Ya"]], 1)` tahun (`r n_int[["Ya"]]` rumah tangga) dan yang tidak berakses `r angka(um_int[["Tidak"]], 1)` tahun (`r n_int[["Tidak"]]` rumah tangga). Selisih rata-ratanya hanya `r angka(abs(um_int[["Ya"]] - um_int[["Tidak"]]), 1)` tahun dan bentuk kedua sebaran mirip, sehingga sebaran umur tidak tampak berbeda antara kedua kelompok.
+
+**(d) Petunjuk interaksi pada data upah.**
+
+```{r}
+#| label: fig-t6d1
+#| fig-cap: "(i) Rata-rata upah menurut wilayah dan sektor."
+upah <- upah |>
+  mutate(wilayah = factor(wilayah, levels = c("Perkotaan", "Perdesaan")),
+         kel_pengalaman = cut(pengalaman, breaks = c(-Inf, 10, 20, Inf),
+                              labels = c("0-10", "11-20", ">20")))
+
+ggplot(upah, aes(x = wilayah, y = upah, colour = sektor, group = sektor)) +
+  stat_summary(fun = mean, geom = "point", size = 2) +
+  stat_summary(fun = mean, geom = "line") +
+  labs(x = NULL, y = "Rata-rata upah (ribu Rp)", colour = "Sektor", caption = sumber)
+```
+
+```{r}
+#| label: fig-t6d2
+#| fig-cap: "(ii) Upah menurut lama sekolah, per kelompok pengalaman."
+ggplot(upah, aes(x = lama_sekolah, y = upah, colour = kel_pengalaman)) +
+  geom_point(alpha = 0.3) +
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE) +
+  labs(x = "Lama sekolah (tahun)", y = "Upah (ribu Rp)",
+       colour = "Pengalaman (tahun)", caption = sumber)
+```
+
+```{r}
+m6 <- tapply(upah$upah, list(upah$sektor, upah$wilayah), mean)
+selisih <- m6["Formal", ] - m6["Informal", ]
+selisih
+lereng <- sapply(split(upah, upah$kel_pengalaman),
+                 function(d) coef(lm(upah ~ lama_sekolah, data = d))[["lama_sekolah"]])
+lereng
+table(upah$kel_pengalaman)
+```
+
+Selisih rata-rata upah formal dan informal adalah `r angka(selisih[["Perkotaan"]], 0)` ribu rupiah di perkotaan dan `r angka(selisih[["Perdesaan"]], 0)` ribu rupiah di perdesaan. Selisih kedua wilayah hanya berbeda `r angka(abs(selisih[["Perkotaan"]] - selisih[["Perdesaan"]]), 0)` ribu rupiah, sehingga kedua garis pada grafik (i) kira-kira sejajar dan pada data ini tidak ada petunjuk interaksi sektor dan wilayah.
+
+Kemiringan garis lama sekolah dan upah adalah `r angka(lereng[["0-10"]], 0)`, `r angka(lereng[["11-20"]], 0)`, dan `r angka(lereng[[">20"]], 0)` ribu rupiah per tahun sekolah untuk kelompok pengalaman 0-10, 11-20, dan lebih dari 20 tahun. Garis kelompok 0-10 dan 11-20 tahun hampir sejajar, tetapi garis kelompok di atas 20 tahun jauh lebih curam, sehingga garis pada grafik (ii) tidak sejajar dan ada petunjuk interaksi lama sekolah dan pengalaman; ini hanya petunjuk dari grafik dan perlu diuji dengan model yang memuat suku interaksi.
+
+## Tugas 7: Repositori GitHub sendiri
+
+Alamat repositori: (isi URL repositori GitHub setelah push)
+
+Repositori Git sudah dibuat secara lokal di proyek ini; pembuatan repositori GitHub dan `git push` harus dilakukan sendiri oleh mahasiswa. Berkas `.gitignore` memuat `.Rproj.user` dan folder `data/`, dan salah satu commit memuat `gambar/tugas4.png` bersama `README.md` yang berisi satu kalimat alasan memilih diagram pencar untuk hubungan IPM dan kemiskinan.
+
+```{r}
+#| error: true
+# menampilkan riwayat commit; berjalan di Windows tanpa bash
+cat(system2("git", c("log", "--oneline"), stdout = TRUE), sep = "\n")
+```
+
+*Commit* mencatat perubahan berkas hanya di repositori lokal pada komputer sendiri, sehingga riwayatnya belum dapat dilihat orang lain. *Push* mengirim commit-commit itu ke repositori di GitHub, sehingga pekerjaan baru tersimpan di GitHub dan dapat dinilai atau dikerjakan bersama setelah push dilakukan.
